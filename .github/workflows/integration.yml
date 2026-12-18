@@ -38,7 +38,7 @@ jobs:
           id: supported-version
   integration-workflow:
     needs: compute_matrix
-    uses: mage-os/github-actions/.github/workflows/integration.yaml@main
+    uses: graycoreio/github-actions-magento2/.github/workflows/integration.yaml@v9.6.0
     with:
       package_name: mageos/demo-package
       source_folder: $GITHUB_WORKSPACE/_test/demo-package
