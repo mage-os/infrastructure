@@ -14,7 +14,7 @@ Running PHP CodeSniffer (PHPCS) with a baseline is crucial for managing legacy c
 
 The following example demonstrates how to set up the action in your workflow:
 
-Check how this action is used in mage-os [here](https://github.com/mage-os/mageos-magento2/blob/2.4-develop/.github/workflows/coding-standard-baseline.yml).
+Check how this action is used in mage-os [here](https://github.com/mage-os/mageos-magento2/blob/main/.github/workflows/coding-standard-baseline.yml).
 
 ```yml
 name: Coding Standard Baseline
@@ -31,7 +31,7 @@ jobs:
   coding-standard:
     runs-on: ubuntu-latest
     steps:
-    - uses: mage-os/github-actions/coding-standard-baseline@main
+    - uses: mage-os/infrastructure/actions/coding-standard-baseline@main
       with:
         head_repo: "mage-os/mageos-magento2"
         head_ref: "main"

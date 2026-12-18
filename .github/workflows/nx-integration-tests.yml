@@ -30,6 +30,9 @@ on:
         description: "pr base SHA"
         required: true
 
+permissions:
+  contents: read
+
 jobs:
   debug:
     name: Debug
@@ -60,7 +63,7 @@ jobs:
     steps:
       - name: Run Matrix Calulator
         id: calculate-matrix
-        uses:  mage-os/github-actions/supported-services-matrix-calculator@main
+        uses: mage-os/infrastructure/actions/supported-services-matrix-calculator@main
         with:
           repository: ${{ inputs.repository }}
           ref: ${{ inputs.pr_head }}
@@ -86,7 +89,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Run Nx Project Setup
-        uses: mage-os/github-actions/nx-integration-tests-setup@main
+        uses: mage-os/infrastructure/actions/nx-integration-tests-setup@main
         with:
           repository: ${{ inputs.repository }}
           ref: ${{ inputs.pr_head }}
@@ -108,7 +111,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Project Cache
-        uses: actions/cache/restore@v4
+        uses: actions/cache/restore@v6
         with:
           path: main
           key: ${{ runner.os }}-project-${{ inputs.pr_head }}
@@ -121,9 +124,11 @@ jobs:
 
       - name: Print Affected
         working-directory: ./main
+        env:
+          PR_BASE: ${{ inputs.pr_base }}
         run: |
           AFFECTED_OUTPUT=/tmp/affect.json
-          nx print-affected --head=HEAD --base=remotes/origin/${{ inputs.pr_base }} > ${AFFECTED_OUTPUT}
+          nx print-affected --head=HEAD --base="remotes/origin/${PR_BASE}" > ${AFFECTED_OUTPUT}
           cat ${AFFECTED_OUTPUT}
           echo "Affected Projects: $(jq .projects ${AFFECTED_OUTPUT})"
 
@@ -146,7 +151,7 @@ jobs:
           fi
 
       - name: Setup Warden Environment
-        uses: mage-os/github-actions/warden/setup-environment@main
+        uses: mage-os/infrastructure/actions/warden/setup-environment@main
         with:
           php_version: ${{ matrix.php_version }}
           database: ${{ matrix.database_version }}
@@ -157,7 +162,7 @@ jobs:
           base_directory: "./main"
 
       - name: Setup config for Integration tests
-        uses: mage-os/github-actions/warden/integration-tests@main
+        uses: mage-os/infrastructure/actions/warden/integration-tests@main
         with:
           search: ${{ matrix.search_version }}
           rabbitmq: ${{ matrix.message_queue_version }}
@@ -169,6 +174,8 @@ jobs:
 
       - name: Run Integration Tests (Real)
         working-directory: ./main
+        env:
+          PR_BASE: ${{ inputs.pr_base }}
         run: |
           export WARDEN="$(dirname $(pwd))/warden/bin/warden"
-          nx affected --target=test:integration --head=HEAD --base=remotes/origin/${{ inputs.pr_base }} --parallel=1
+          nx affected --target=test:integration --head=HEAD --base="remotes/origin/${PR_BASE}" --parallel=1

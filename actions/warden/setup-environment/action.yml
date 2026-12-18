@@ -137,11 +137,12 @@ runs:
   using: composite
   steps:
     - name: Checkout Warden Repo
-      uses: actions/checkout@v4
+      uses: actions/checkout@v7
       with:
         repository: wardenenv/warden
         path: warden
         ref: refs/tags/${{ inputs.warden_version }}
+        persist-credentials: false
 
     - name: Init / Configure Warden
       working-directory: ${{ inputs.base_directory }}
@@ -318,10 +319,11 @@ runs:
       shell: bash
       env:
         RUN_INSTALL: ${{ inputs.run_composer_install }}
+        COMPOSER_PHAR_VERSION: ${{ inputs.composer_version }}
       run: |
         if [ $RUN_INSTALL == "1" ]; then
           export WARDEN="$(dirname $(pwd))/warden/bin/warden"
-          wget https://getcomposer.org/download/${{ inputs.composer_version }}/composer.phar -O composer.phar 1>/dev/null 2>&1 && chmod +x composer.phar
+          wget "https://getcomposer.org/download/${COMPOSER_PHAR_VERSION}/composer.phar" -O composer.phar 1>/dev/null 2>&1 && chmod +x composer.phar
           ${WARDEN} env exec -T php-fpm php composer.phar -v
           ${WARDEN} env exec -T php-fpm php composer.phar install --no-interaction --no-progress
         else
@@ -403,8 +405,10 @@ runs:
     - name: Create Admin User
       working-directory: ${{ inputs.base_directory }}
       shell: bash
+      env:
+        RUN_ADMIN_USER_CREATION: ${{ inputs.run_admin_user_creation }}
       run: |
-        if [ ${{ inputs.run_admin_user_creation }} == "1" ]; then
+        if [ "${RUN_ADMIN_USER_CREATION}" == "1" ]; then
           export WARDEN="$(dirname $(pwd))/warden/bin/warden"
           ${WARDEN} env exec -T php-fpm php bin/magento admin:user:create \
           --admin-user=admin \
@@ -419,8 +423,10 @@ runs:
     - name: Set All Magento Configs
       working-directory: ${{ inputs.base_directory }}
       shell: bash
+      env:
+        RUN_MAGENTO_CONFIG_PRESET: ${{ inputs.run_magento_config_preset }}
       run: |
-        if [ ${{ inputs.run_magento_config_preset }} == "1" ]; then
+        if [ "${RUN_MAGENTO_CONFIG_PRESET}" == "1" ]; then
           export WARDEN="$(dirname $(pwd))/warden/bin/warden"
           ${WARDEN} env exec -T php-fpm bin/magento config:set --lock-env web/secure/use_in_adminhtml 1
           ${WARDEN} env exec -T php-fpm bin/magento config:set --lock-env web/secure/use_in_frontend 1
@@ -436,8 +442,10 @@ runs:
     - name: Run Magento Setup Upgrade
       working-directory: ${{ inputs.base_directory }}
       shell: bash
+      env:
+        RUN_SETUP_UPGRADE: ${{ inputs.run_setup_upgrade }}
       run: |
-        if [ ${{ inputs.run_setup_upgrade }} == "1" ]; then
+        if [ "${RUN_SETUP_UPGRADE}" == "1" ]; then
           export WARDEN="$(dirname $(pwd))/warden/bin/warden"
           ${WARDEN} env exec -T php-fpm bin/magento setup:upgrade
           ${WARDEN} env exec -T php-fpm bin/magento setup:db:status
@@ -448,8 +456,10 @@ runs:
     - name: Set to production mode
       working-directory: ${{ inputs.base_directory }}
       shell: bash
+      env:
+        RUN_PRODUCTION_DEPLOY_MODE: ${{ inputs.run_production_deploy_mode }}
       run: |
-        if [ ${{ inputs.run_production_deploy_mode }} == "1" ]; then
+        if [ "${RUN_PRODUCTION_DEPLOY_MODE}" == "1" ]; then
           export WARDEN="$(dirname $(pwd))/warden/bin/warden"
           ${WARDEN} env exec -T php-fpm bin/magento deploy:mode:set production
         else
@@ -462,8 +472,9 @@ runs:
       env:
         LANGUAGES: ${{ inputs.static_content_languages }}
         THEMES: ${{ inputs.static_content_themes }}
+        RUN_STATIC_CONTENT_DEPLOY: ${{ inputs.run_static_content_deploy }}
       run: |
-        if [ ${{ inputs.run_static_content_deploy }} == "1" ]; then
+        if [ "${RUN_STATIC_CONTENT_DEPLOY}" == "1" ]; then
           export WARDEN="$(dirname $(pwd))/warden/bin/warden"
           declare -a DEPLOY_ARGS
           DEPLOY_ARGS+=(${LANGUAGES})
@@ -480,8 +491,10 @@ runs:
     - name: Run Magento Re-indexation
       working-directory: ${{ inputs.base_directory }}
       shell: bash
+      env:
+        RUN_REINDEX: ${{ inputs.run_reindex }}
       run: |
-        if [ ${{ inputs.run_reindex }} == "1" ]; then
+        if [ "${RUN_REINDEX}" == "1" ]; then
           export WARDEN="$(dirname $(pwd))/warden/bin/warden"
           ${WARDEN} env exec -T php-fpm bin/magento indexer:reindex
         else
@@ -491,8 +504,10 @@ runs:
     - name: Run PHP BIN/MAGENTO
       working-directory: ${{ inputs.base_directory }}
       shell: bash
+      env:
+        RUN_SETUP_INSTALL: ${{ inputs.run_setup_install }}
       run: |
-        if [ ${{ inputs.run_setup_install }} == "1" ]; then
+        if [ "${RUN_SETUP_INSTALL}" == "1" ]; then
           export WARDEN="$(dirname $(pwd))/warden/bin/warden"
           ${WARDEN} env exec -T php-fpm php bin/magento
         else

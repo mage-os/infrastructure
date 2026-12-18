@@ -17,22 +17,36 @@ runs:
   using: composite
   steps:
     - name: Checkout Project
-      uses: actions/checkout@v3
+      uses: actions/checkout@v7
+      with:
+        persist-credentials: false
 
     - name: Get changed files that could break compilation
-      uses: tj-actions/changed-files@v39
       id: changed-files
-      with:
-        files_yaml: |
-          magento:
-            - 'composer.lock'
-            - 'composer.json'
-            - '**/*.php'
-            - '**/*.xml'
+      shell: bash
+      env:
+        EVENT_NAME: ${{ github.event_name }}
+        BEFORE_SHA: ${{ github.event.before }}
+        HEAD_SHA: ${{ github.sha }}
+      run: |
+        # Compare the pushed commits with the previous tip of the branch. When that
+        # is unknown or cannot be fetched (a new branch, a force-push, another event), compile anyway.
+        CHANGED=true
+        if [[ "${EVENT_NAME}" == "push" && -n "${BEFORE_SHA}" && ! "${BEFORE_SHA}" =~ ^0+$ ]] \
+          && git fetch --no-tags --depth=1 origin "${BEFORE_SHA}" \
+          && CHANGED_FILES=$(git diff --name-only "${BEFORE_SHA}" "${HEAD_SHA}"); then
+          if grep -qE '^composer\.(json|lock)$|\.(php|xml)$' <<< "${CHANGED_FILES}"; then
+            CHANGED=true
+          else
+            CHANGED=false
+          fi
+        fi
+        echo "Files that could break compilation changed: ${CHANGED}"
+        echo "magento_any_changed=${CHANGED}" >> "$GITHUB_OUTPUT"
 
     - name: Set PHP Version
       if: steps.changed-files.outputs.magento_any_changed == 'true'
-      uses: shivammathur/setup-php@v2
+      uses: shivammathur/setup-php@c91f2a269170e088f7ac26baf75b2ed61772ce8a # 2.41.0
       with:
         php-version: ${{ inputs.php_version }}
         tools: composer:v${{ inputs.composer_version }}

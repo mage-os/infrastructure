@@ -36,10 +36,11 @@ runs:
   using: "composite"
   steps:
     - name: Checkout PR commit
-      uses: actions/checkout@v3
+      uses: actions/checkout@v7
       with:
         repository: ${{ inputs.repository }}
         ref: ${{ inputs.ref }}
+        persist-credentials: false
 
     - id: set-matrix
       name: Calculate Matrix
@@ -54,10 +55,17 @@ runs:
         
     - name: Debug output
       shell: bash
+      env:
+        PHP_VERSIONS: ${{ steps.set-matrix.outputs.php_versions }}
+        DATABASE_VERSIONS: ${{ steps.set-matrix.outputs.database_versions }}
+        SEARCH_VERSIONS: ${{ steps.set-matrix.outputs.search_versions }}
+        MESSAGE_QUEUE_VERSIONS: ${{ steps.set-matrix.outputs.message_queue_versions }}
+        CACHE_VERSIONS: ${{ steps.set-matrix.outputs.cache_versions }}
+        HTTP_CACHE_VERSIONS: ${{ steps.set-matrix.outputs.http_cache_versions }}
       run: |
-        echo "PHP Versions: ${{ steps.set-matrix.outputs.php_versions }}"
-        echo "database Versions: ${{ steps.set-matrix.outputs.database_versions }}"
-        echo "search Versions: ${{ steps.set-matrix.outputs.search_versions }}"
-        echo "message_queue Versions: ${{ steps.set-matrix.outputs.message_queue_versions }}"
-        echo "cache Versions: ${{ steps.set-matrix.outputs.cache_versions }}"
-        echo "http_cache Versions: ${{ steps.set-matrix.outputs.http_cache_versions }}"
+        echo "PHP Versions: ${PHP_VERSIONS}"
+        echo "database Versions: ${DATABASE_VERSIONS}"
+        echo "search Versions: ${SEARCH_VERSIONS}"
+        echo "message_queue Versions: ${MESSAGE_QUEUE_VERSIONS}"
+        echo "cache Versions: ${CACHE_VERSIONS}"
+        echo "http_cache Versions: ${HTTP_CACHE_VERSIONS}"

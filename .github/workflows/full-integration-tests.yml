@@ -35,11 +35,12 @@ jobs:
       testsuite_dirs: ${{ steps.set-matrix-testsuite.outputs.testsuite_dirs }}
     steps:
       - name: Checkout commit
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
-          repository: ${{ github.event.inputs.repository }}
-          ref: ${{ github.event.inputs.head }}
+          repository: ${{ inputs.repository }}
+          ref: ${{ inputs.head }}
           fetch-depth: 1
+          persist-credentials: false
 
       - id: set-matrix
         name: Calculate Matrix
@@ -54,12 +55,14 @@ jobs:
       - id: set-matrix-testsuite
         name: Calculate Matrix for testsuite
         working-directory: dev/tests/integration
+        env:
+          TEST_DIRECTORY: ${{ inputs.test_directory }}
         run: |
 
           ### TODO: rebuild all that hell to node-js
           
-          if [ -n "${{ github.event.inputs.test_directory }}" ]; then
-              echo "testsuite_dirs=['${{ github.event.inputs.test_directory }}']" >> "$GITHUB_OUTPUT"
+          if [ -n "${TEST_DIRECTORY}" ]; then
+              echo "testsuite_dirs=['${TEST_DIRECTORY}']" >> "$GITHUB_OUTPUT"
               exit 0
           fi
           
@@ -160,14 +163,22 @@ jobs:
           echo "testsuite_dirs=$(jq -c .testsuites integration-testsuites.json)" >> "$GITHUB_OUTPUT"
 
       - name: Debug output
+        env:
+          PHP_VERSIONS: ${{ steps.set-matrix.outputs.php_versions }}
+          DATABASE_VERSIONS: ${{ steps.set-matrix.outputs.database_versions }}
+          SEARCH_VERSIONS: ${{ steps.set-matrix.outputs.search_versions }}
+          MESSAGE_QUEUE_VERSIONS: ${{ steps.set-matrix.outputs.message_queue_versions }}
+          CACHE_VERSIONS: ${{ steps.set-matrix.outputs.cache_versions }}
+          HTTP_CACHE_VERSIONS: ${{ steps.set-matrix.outputs.http_cache_versions }}
+          TESTSUITE_DIRS: ${{ steps.set-matrix-testsuite.outputs.testsuite_dirs }}
         run: |
-          echo "PHP Versions: ${{ steps.set-matrix.outputs.php_versions }}"
-          echo "database Versions: ${{ steps.set-matrix.outputs.database_versions }}"
-          echo "search Versions: ${{ steps.set-matrix.outputs.search_versions }}"
-          echo "message_queue Versions: ${{ steps.set-matrix.outputs.message_queue_versions }}"
-          echo "cache Versions: ${{ steps.set-matrix.outputs.cache_versions }}"
-          echo "http_cache Versions: ${{ steps.set-matrix.outputs.http_cache_versions }}"
-          echo "testsuite_dirs: ${{ steps.set-matrix-testsuite.outputs.testsuite_dirs }}"
+          echo "PHP Versions: ${PHP_VERSIONS}"
+          echo "database Versions: ${DATABASE_VERSIONS}"
+          echo "search Versions: ${SEARCH_VERSIONS}"
+          echo "message_queue Versions: ${MESSAGE_QUEUE_VERSIONS}"
+          echo "cache Versions: ${CACHE_VERSIONS}"
+          echo "http_cache Versions: ${HTTP_CACHE_VERSIONS}"
+          echo "testsuite_dirs: ${TESTSUITE_DIRS}"
 
   run-integration-tests:
     needs: [matrix-calculator]
@@ -184,15 +195,16 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout commit
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
-          repository: ${{ github.event.inputs.repository }}
-          ref: ${{ github.event.inputs.head }}
+          repository: ${{ inputs.repository }}
+          ref: ${{ inputs.head }}
           path: main
           fetch-depth: 0
+          persist-credentials: false
 
       - name: Setup Warden Environment
-        uses: mage-os/github-actions/warden/setup-environment@main
+        uses: mage-os/infrastructure/actions/warden/setup-environment@main
         with:
           run_composer_install: 1
           php_version: ${{ matrix.php_version }}
@@ -204,7 +216,7 @@ jobs:
           base_directory: "./main"
 
       - name: Setup configs for Integration Tests
-        uses: mage-os/github-actions/warden/integration-tests@main
+        uses: mage-os/infrastructure/actions/warden/integration-tests@main
         with:
           search: ${{ matrix.search_version }}
           rabbitmq: ${{ matrix.message_queue_version }}
@@ -216,6 +228,8 @@ jobs:
 
       - name: Create Mage-OS testsuite
         working-directory: ./main/dev/tests/integration
+        env:
+          DIRS: ${{ matrix.testsuite_dirs }}
         run: |
           FILE="phpunit.xml.dist"
           
@@ -223,7 +237,6 @@ jobs:
           sed -i '/<testsuite name="Memory Usage Tests">/,/<\/testsuite>/d' "$FILE"
           sed -i '/<testsuite name="Magento Integration Tests Real Suite">/,/<\/testsuite>/d' "$FILE"
           
-          DIRS="${{ matrix.testsuite_dirs }}"
           echo "Debug: $DIRS"
           NEW_TESTSUITE_ENTRY=$(
             echo "<testsuite name=\"Mage-OS Suite\">"
@@ -287,15 +300,16 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout commit
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
-          repository: ${{ github.event.inputs.repository }}
-          ref: ${{ github.event.inputs.head }}
+          repository: ${{ inputs.repository }}
+          ref: ${{ inputs.head }}
           path: main
           fetch-depth: 0
+          persist-credentials: false
 
       - name: Setup Warden Environment
-        uses: mage-os/github-actions/warden/setup-environment@main
+        uses: mage-os/infrastructure/actions/warden/setup-environment@main
         with:
           run_composer_install: 1
           php_version: ${{ matrix.php_version }}
@@ -307,7 +321,7 @@ jobs:
           base_directory: "./main"
 
       - name: Run Integration tests
-        uses: mage-os/github-actions/warden/integration-tests@main
+        uses: mage-os/infrastructure/actions/warden/integration-tests@main
         with:
           search: ${{ matrix.search_version }}
           rabbitmq: ${{ matrix.message_queue_version }}

@@ -59,16 +59,17 @@ runs:
   using: composite
   steps:
     - name: Checkout head
-      uses: actions/checkout@v4
+      uses: actions/checkout@v7
       with:
         ref: ${{ inputs.head_ref }}
         repository: ${{ inputs.head_repo }}
+        persist-credentials: false
 
-    - uses: dorny/paths-filter@v2
+    - uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4.0.3
       name: Filter changed files
       id: filter
       with:
-        list-files: shell
+        list-files: json
         filters: |
           baseline:
             - modified: '**/**.{php,phtml,graphqls,less,css,html,xml,js}'
@@ -78,13 +79,15 @@ runs:
     - name: Check changed files for PHPcs
       if: steps.filter.outputs.phpcs == 'true'
       shell: bash
+      env:
+        PHPCS_FILES: ${{ steps.filter.outputs.phpcs_files }}
       run: |
         echo "One or more files relevant to PHPCS have changed."
-        echo "List all the files that have been added or changed: ${{ steps.filter.outputs.phpcs_files }}"
+        echo "List all the files that have been added or changed: $(jq -r 'join(" ")' <<< "${PHPCS_FILES}")"
 
     - name: Setup PHP
       if: steps.filter.outputs.phpcs == 'true'
-      uses: shivammathur/setup-php@v2
+      uses: shivammathur/setup-php@c91f2a269170e088f7ac26baf75b2ed61772ce8a # 2.41.0
       with:
         php-version: ${{ inputs.php_version }}
         tools: composer:v${{ inputs.composer_version }}
@@ -93,44 +96,55 @@ runs:
     - name: Install coding standards
       if: steps.filter.outputs.phpcs == 'true'
       shell: bash
+      env:
+        CODING_STANDARD_VERSION: ${{ inputs.version }}
       run: |
         composer create-project --no-plugins --no-dev \
         magento/magento-coding-standard \
-        magento-coding-standard "${{ github.event.inputs.version || '*' }}"
+        magento-coding-standard "${CODING_STANDARD_VERSION:-*}"
 
     - name: Install phpcs baseline
       if: steps.filter.outputs.phpcs == 'true'
       working-directory: magento-coding-standard
       shell: bash
+      env:
+        BASELINE_VERSION: ${{ inputs.baseline_version }}
       run: |
         composer config --no-plugins allow-plugins.digitalrevolution/php-codesniffer-baseline true
-        composer require --dev "digitalrevolution/php-codesniffer-baseline: ${{ github.event.inputs.baseline_version || '*' }}"
+        composer require --dev "digitalrevolution/php-codesniffer-baseline: ${BASELINE_VERSION:-*}"
 
     - name: Checkout base
       if: steps.filter.outputs.phpcs == 'true'
-      uses: actions/checkout@v4
+      uses: actions/checkout@v7
       with:
-        ref: ${{github.event.pull_request.base.ref}}
-        repository: ${{github.event.pull_request.base.repo.full_name}}
+        ref: ${{ github.event.pull_request.base.ref }}
+        repository: ${{ github.event.pull_request.base.repo.full_name }}
         path: base
+        persist-credentials: false
 
     - name: Create phpcs.baseline.xml from base
       shell: bash
       working-directory: base
       if: steps.filter.outputs.baseline == 'true'
+      env:
+        SEVERITY: ${{ inputs.severity }}
+        WARNING_SEVERITY: ${{ inputs.warning_severity }}
+        ERROR_SEVERITY: ${{ inputs.error_severity }}
+        BASELINE_FILES: ${{ steps.filter.outputs.baseline_files }}
       run: |
-        php ${{ github.workspace }}/magento-coding-standard/vendor/bin/phpcs --standard=Magento2 \
-        $([ -n "${{ inputs.severity }}" ] && echo "--severity=${{ inputs.severity }}") \
-        $([ -n "${{ inputs.warning_severity }}" ] && echo "--warning-severity=${{ inputs.warning_severity }}") \
-        $([ -n "${{ inputs.error_severity }}" ] && echo "--error-severity=${{ inputs.error_severity }}") \
+        mapfile -t FILES < <(jq -r '.[]' <<< "${BASELINE_FILES}")
+        php "${GITHUB_WORKSPACE}/magento-coding-standard/vendor/bin/phpcs" --standard=Magento2 \
+        $([ -n "${SEVERITY}" ] && echo "--severity=${SEVERITY}") \
+        $([ -n "${WARNING_SEVERITY}" ] && echo "--warning-severity=${WARNING_SEVERITY}") \
+        $([ -n "${ERROR_SEVERITY}" ] && echo "--error-severity=${ERROR_SEVERITY}") \
         --report=\\DR\\CodeSnifferBaseline\\Reports\\Baseline --report-file=phpcs.baseline.xml \
-        ${{ steps.filter.outputs.baseline_files }} || /bin/true
+        "${FILES[@]}" || /bin/true
 
     - name: Copy baseline to head
       if: steps.filter.outputs.baseline == 'true'
       shell: bash
       run: |
-        cp ${{ github.workspace }}/base/phpcs.baseline.xml ${{ github.workspace }}/magento-coding-standard/phpcs.baseline.xml
+        cp "${GITHUB_WORKSPACE}/base/phpcs.baseline.xml" "${GITHUB_WORKSPACE}/magento-coding-standard/phpcs.baseline.xml"
 
     # Since we ran phpcs in the base folder, the files in phpcs.baseline.xml contain the base folder in the path.
     # We need to remove /base/ so that the phpcs can locate the correct files.
@@ -138,14 +152,20 @@ runs:
       if: steps.filter.outputs.baseline == 'true'
       shell: bash
       run: |
-        sed -i "s|/base/|/|" ${{ github.workspace }}/magento-coding-standard/phpcs.baseline.xml
+        sed -i "s|/base/|/|" "${GITHUB_WORKSPACE}/magento-coding-standard/phpcs.baseline.xml"
 
     - name: Execute phpcs on head for changed files
       shell: bash
       if: steps.filter.outputs.phpcs == 'true'
+      env:
+        SEVERITY: ${{ inputs.severity }}
+        WARNING_SEVERITY: ${{ inputs.warning_severity }}
+        ERROR_SEVERITY: ${{ inputs.error_severity }}
+        PHPCS_FILES: ${{ steps.filter.outputs.phpcs_files }}
       run: |
-        php ${{ github.workspace }}/magento-coding-standard/vendor/bin/phpcs --standard=Magento2 \
-        $([ -n "${{ inputs.severity }}" ] && echo "--severity=${{ inputs.severity }}") \
-        $([ -n "${{ inputs.warning_severity }}" ] && echo "--warning-severity=${{ inputs.warning_severity }}") \
-        $([ -n "${{ inputs.error_severity }}" ] && echo "--error-severity=${{ inputs.error_severity }}") \
-        ${{ steps.filter.outputs.phpcs_files }}
+        mapfile -t FILES < <(jq -r '.[]' <<< "${PHPCS_FILES}")
+        php "${GITHUB_WORKSPACE}/magento-coding-standard/vendor/bin/phpcs" --standard=Magento2 \
+        $([ -n "${SEVERITY}" ] && echo "--severity=${SEVERITY}") \
+        $([ -n "${WARNING_SEVERITY}" ] && echo "--warning-severity=${WARNING_SEVERITY}") \
+        $([ -n "${ERROR_SEVERITY}" ] && echo "--error-severity=${ERROR_SEVERITY}") \
+        "${FILES[@]}"

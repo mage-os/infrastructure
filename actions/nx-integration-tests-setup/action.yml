@@ -21,21 +21,24 @@ runs:
   using: "composite"
   steps:
     - name: Checkout PR commit
-      uses: actions/checkout@v4
+      uses: actions/checkout@v7
       with:
         repository: ${{ inputs.repository }}
         ref: ${{ inputs.ref }}
         path: main
         # Need to do this otherwise Nx cant determine diff
         fetch-depth: 0
+        persist-credentials: false
 
     - name: Fetch base
       working-directory: ./main
       shell: bash
-      run: git fetch origin ${{ inputs.pr_base }}
+      env:
+        PR_BASE: ${{ inputs.pr_base }}
+      run: git fetch origin "${PR_BASE}"
 
     - name: Cache Composer dependencies
-      uses: actions/cache@v3
+      uses: actions/cache@v6
       with:
         path: /tmp/composer-cache
         key: ${{ runner.os }}-${{ hashFiles('**/composer.lock') }}
@@ -48,7 +51,7 @@ runs:
         echo "php_version=$(jq -c .services.php[0] supported-services.json)" >> "$GITHUB_OUTPUT"
         echo "composer_version=$(jq -rc .services.composer[0] supported-services.json)" >> "$GITHUB_OUTPUT"
     - name: Composer Install
-      uses: php-actions/composer@v6
+      uses: php-actions/composer@8a65f0d3c6a1d17ca4800491a40b5756a4c164f3 # v6.1.2
       with:
         version: ${{ steps.get-composer-and-php-version.outputs.composer_version }}
         php_version: ${{ steps.get-composer-and-php-version.outputs.php_version }}
@@ -64,11 +67,13 @@ runs:
         
     # should be able to cache this in future also
     - name: Checkout Nx Repo
-      uses: actions/checkout@v4
+      uses: actions/checkout@v7
       with:
         repository: adamzero1/nx-for-php
-        ref: docker-wrapper-2
+        # Pinned to the current head of the docker-wrapper-2 branch
+        ref: b82faf2e13d1542d0f8be2892d2667fd35957df9
         path: nx
+        persist-credentials: false
 
     - name: Copy in NX files
       working-directory: ./main
@@ -120,18 +125,22 @@ runs:
     - name: Print Affected
       working-directory: ./main
       shell: bash
+      env:
+        PR_BASE: ${{ inputs.pr_base }}
       run: |
         AFFECTED_OUTPUT=/tmp/affect.json
-        nx print-affected --head=HEAD --base=remotes/origin/${{ inputs.pr_base }} > ${AFFECTED_OUTPUT}
+        nx print-affected --head=HEAD --base="remotes/origin/${PR_BASE}" > ${AFFECTED_OUTPUT}
         echo "Affected Projects: $(jq .projects ${AFFECTED_OUTPUT})"
 
     # just to get some timings
     - name: Print Affected2
       working-directory: ./main
       shell: bash
+      env:
+        PR_BASE: ${{ inputs.pr_base }}
       run: |
         AFFECTED_OUTPUT=/tmp/affect.json
-        nx print-affected --head=HEAD --base=remotes/origin/${{ inputs.pr_base }} > ${AFFECTED_OUTPUT}
+        nx print-affected --head=HEAD --base="remotes/origin/${PR_BASE}" > ${AFFECTED_OUTPUT}
         echo "Affected Projects: $(jq .projects ${AFFECTED_OUTPUT})"
     
     - name: Exclude abstract test base classes from phpunit.xml.dist
@@ -164,7 +173,7 @@ runs:
         rm "${TMPFILE}"
 
     - name: Project Cache
-      uses: actions/cache/save@v3
+      uses: actions/cache/save@v6
       with:
         path: main
         key: ${{ runner.os }}-project-${{ inputs.ref }}

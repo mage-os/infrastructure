@@ -4,13 +4,13 @@ Brings up a full Mage-OS service stack on the runner using
 [Warden](https://github.com/wardenenv/warden), and optionally installs Magento
 into it.
 
-Used by [`full-integration-tests.yaml`](../../.github/workflows/full-integration-tests.yaml)
-and [`nx-integration-tests.yml`](../../.github/workflows/nx-integration-tests.yml).
+Used by [`full-integration-tests.yml`](../../../.github/workflows/full-integration-tests.yml)
+and [`nx-integration-tests.yml`](../../../.github/workflows/nx-integration-tests.yml).
 
 ## Usage
 
 ```yaml
-- uses: mage-os/github-actions/warden/setup-environment@main
+- uses: mage-os/infrastructure/actions/warden/setup-environment@main
   with:
     php_version: '8.4'
     database: 'mariadb:11.4'
@@ -26,7 +26,7 @@ they need nothing beyond the above. A browser does. Three things have to be true
 before one can reach the storefront, and all three are off by default:
 
 ```yaml
-- uses: mage-os/github-actions/warden/setup-environment@main
+- uses: mage-os/infrastructure/actions/warden/setup-environment@main
   id: warden
   with:
     php_version: '8.4'
@@ -55,14 +55,13 @@ consequences:
 
 - `base_directory` has to be exactly one level below the workspace root.
 - a repository checked out at the workspace root that has a `warden/`
-  directory of its own will have it overwritten -- including this one. Check
-  such a repository out into a subdirectory instead:
+  directory of its own will have it overwritten. Check such a repository out
+  into a subdirectory instead:
 
   ```yaml
-  - uses: actions/checkout@v6
+  - uses: actions/checkout@v7
     with:
-      path: actions
-  - uses: ./actions/warden/setup-environment
+      path: main
   ```
 
 ## Inputs
