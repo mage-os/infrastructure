@@ -1,0 +1,71 @@
+name: "Supported Services Matrix Calculator"
+author: "Mage-OS"
+description: "Calulate a matrix of all supported services (based off supported-services.json)"
+
+inputs:
+  repository:
+    type: string
+    description: "Repository"
+    required: true
+  ref:
+    type: string
+    description: "head SHA"
+    required: true
+
+outputs:
+  php_versions: 
+    description: The applicable PHP versions
+    value: ${{ steps.set-matrix.outputs.php_versions }}
+  database_versions: 
+    description: The applicable DB versions
+    value: ${{ steps.set-matrix.outputs.database_versions }}
+  search_versions: 
+    description: The applicable Search versions
+    value: ${{ steps.set-matrix.outputs.search_versions }}
+  message_queue_versions: 
+    description: The applicable Message Queue versions
+    value: ${{ steps.set-matrix.outputs.message_queue_versions }}
+  cache_versions: 
+    description: The applicable Cache versions
+    value: ${{ steps.set-matrix.outputs.cache_versions }}
+  http_cache_versions: 
+    description: The applicable HTTP Cache versions
+    value: ${{ steps.set-matrix.outputs.http_cache_versions }}
+
+runs:
+  using: "composite"
+  steps:
+    - name: Checkout PR commit
+      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      with:
+        repository: ${{ inputs.repository }}
+        ref: ${{ inputs.ref }}
+        persist-credentials: false
+
+    - id: set-matrix
+      name: Calculate Matrix
+      shell: bash
+      run: |
+        echo "php_versions=$(jq -c .services.php supported-services.json)" >> "$GITHUB_OUTPUT"
+        echo "database_versions=$(jq -c .services.database supported-services.json)" >> "$GITHUB_OUTPUT"
+        echo "search_versions=$(jq -c .services.search supported-services.json)" >> "$GITHUB_OUTPUT"
+        echo "message_queue_versions=$(jq -c .services.message_queue supported-services.json)" >> "$GITHUB_OUTPUT"
+        echo "cache_versions=$(jq -c .services.cache supported-services.json)" >> "$GITHUB_OUTPUT"
+        echo "http_cache_versions=$(jq -c .services.http_cache supported-services.json)" >> "$GITHUB_OUTPUT"
+        
+    - name: Debug output
+      shell: bash
+      env:
+        PHP_VERSIONS: ${{ steps.set-matrix.outputs.php_versions }}
+        DATABASE_VERSIONS: ${{ steps.set-matrix.outputs.database_versions }}
+        SEARCH_VERSIONS: ${{ steps.set-matrix.outputs.search_versions }}
+        MESSAGE_QUEUE_VERSIONS: ${{ steps.set-matrix.outputs.message_queue_versions }}
+        CACHE_VERSIONS: ${{ steps.set-matrix.outputs.cache_versions }}
+        HTTP_CACHE_VERSIONS: ${{ steps.set-matrix.outputs.http_cache_versions }}
+      run: |
+        echo "PHP Versions: ${PHP_VERSIONS}"
+        echo "database Versions: ${DATABASE_VERSIONS}"
+        echo "search Versions: ${SEARCH_VERSIONS}"
+        echo "message_queue Versions: ${MESSAGE_QUEUE_VERSIONS}"
+        echo "cache Versions: ${CACHE_VERSIONS}"
+        echo "http_cache Versions: ${HTTP_CACHE_VERSIONS}"

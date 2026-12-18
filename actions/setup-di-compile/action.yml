@@ -1,0 +1,72 @@
+name: "Magento compilation (setup:di:compile)"
+author: "MageOS"
+description: "A Github Action that runs bin/magento setup:di:compile."
+
+inputs:
+  php_version:
+    required: true
+    default: "8.3"
+    description: "PHP version used to run setup:di:compile."
+
+  composer_version:
+    required: true
+    default: "2"
+    description: "The version of composer to use."
+
+runs:
+  using: composite
+  steps:
+    - name: Checkout Project
+      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      with:
+        persist-credentials: false
+
+    - name: Get changed files that could break compilation
+      id: changed-files
+      shell: bash
+      env:
+        EVENT_NAME: ${{ github.event_name }}
+        BEFORE_SHA: ${{ github.event.before }}
+        HEAD_SHA: ${{ github.sha }}
+      run: |
+        # Compare the pushed commits with the previous tip of the branch. When that
+        # is unknown or cannot be fetched (a new branch, a force-push, another event), compile anyway.
+        CHANGED=true
+        if [[ "${EVENT_NAME}" == "push" && -n "${BEFORE_SHA}" && ! "${BEFORE_SHA}" =~ ^0+$ ]] \
+          && git fetch --no-tags --depth=1 origin "${BEFORE_SHA}" \
+          && CHANGED_FILES=$(git diff --name-only "${BEFORE_SHA}" "${HEAD_SHA}"); then
+          if grep -qE '^composer\.(json|lock)$|\.(php|xml)$' <<< "${CHANGED_FILES}"; then
+            CHANGED=true
+          else
+            CHANGED=false
+          fi
+        fi
+        echo "Files that could break compilation changed: ${CHANGED}"
+        echo "magento_any_changed=${CHANGED}" >> "$GITHUB_OUTPUT"
+
+    - name: Set PHP Version
+      if: steps.changed-files.outputs.magento_any_changed == 'true'
+      uses: shivammathur/setup-php@c91f2a269170e088f7ac26baf75b2ed61772ce8a # 2.41.0
+      with:
+        php-version: ${{ inputs.php_version }}
+        tools: composer:v${{ inputs.composer_version }}
+        coverage: none
+
+    - uses: mage-os/github-actions/cache-magento@main
+      with:
+        mode: 'store'
+
+    - name: Install composer dependencies
+      if: steps.changed-files.outputs.magento_any_changed == 'true'
+      shell: bash
+      run: composer install
+
+    - name: Enable all modules
+      if: steps.changed-files.outputs.magento_any_changed == 'true'
+      shell: bash
+      run: php bin/magento module:enable --all
+
+    - name: Compile
+      if: steps.changed-files.outputs.magento_any_changed == 'true'
+      shell: bash
+      run: php bin/magento setup:di:compile
