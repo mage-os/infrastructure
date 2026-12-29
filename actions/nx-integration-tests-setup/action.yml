@@ -1,0 +1,179 @@
+name: "Nx Integration Tests Setup"
+author: "Mage-OS"
+description: "Setup and cache Nx project, this can then be reused with all service combinations."
+
+inputs:
+  repository:
+    type: string 
+    description: "Repository"
+    required: true
+  ref:
+    type: string
+    description: "head SHA"
+    required: true
+  pr_base:
+    type: string
+    description: "pr base SHA"
+    required: true
+
+
+runs:
+  using: "composite"
+  steps:
+    - name: Checkout PR commit
+      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      with:
+        repository: ${{ inputs.repository }}
+        ref: ${{ inputs.ref }}
+        path: main
+        # Need to do this otherwise Nx cant determine diff
+        fetch-depth: 0
+        persist-credentials: false
+
+    - name: Fetch base
+      working-directory: ./main
+      shell: bash
+      env:
+        PR_BASE: ${{ inputs.pr_base }}
+      run: git fetch origin "${PR_BASE}"
+
+    - name: Cache Composer dependencies
+      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: /tmp/composer-cache
+        key: ${{ runner.os }}-${{ hashFiles('**/composer.lock') }}
+
+    - id: get-composer-and-php-version
+      name: Get Composer & PHP Version
+      working-directory: ./main
+      shell: bash
+      run: |
+        echo "php_version=$(jq -c .services.php[0] supported-services.json)" >> "$GITHUB_OUTPUT"
+        echo "composer_version=$(jq -rc .services.composer[0] supported-services.json)" >> "$GITHUB_OUTPUT"
+    - name: Composer Install
+      uses: php-actions/composer@8a65f0d3c6a1d17ca4800491a40b5756a4c164f3 # v6.1.2
+      with:
+        version: ${{ steps.get-composer-and-php-version.outputs.composer_version }}
+        php_version: ${{ steps.get-composer-and-php-version.outputs.php_version }}
+        args: "--ignore-platform-reqs --optimize-autoloader"
+        working_dir: main
+
+    # could probably swap this to a docker container in future
+    - name: Install NX
+      working-directory: ./main
+      shell: bash
+      run: |
+        npm install -g nx@^15.4
+        
+    # should be able to cache this in future also
+    - name: Checkout Nx Repo
+      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      with:
+        repository: adamzero1/nx-for-php
+        # Pinned to the current head of the docker-wrapper-2 branch
+        ref: b82faf2e13d1542d0f8be2892d2667fd35957df9
+        path: nx
+        persist-credentials: false
+
+    - name: Copy in NX files
+      working-directory: ./main
+      shell: bash
+      run: |
+        NXDIR="../nx"
+        cp -r ${NXDIR}/nx ./
+        cp ${NXDIR}/nx.json ./
+        cp ${NXDIR}/package.json ./
+        cp ${NXDIR}/package-lock.json ./
+
+    - name: Install NPM Deps
+      working-directory: ./main
+      shell: bash
+      run: |
+        npm ci
+
+    - name: Generate Nx Workspace
+      working-directory: ./main
+      shell: bash
+      run: |
+        npm run generate-workspace -- --commands=test:unit,test:integration \
+          --test:unit='if [ -d {{ MODULE_PATH }}Test/Unit ]; then ${WARDEN} env exec -T php-fpm ./vendor/bin/phpunit -c dev/tests/unit/phpunit.xml {{ MODULE_PATH }}Test/Unit; else echo "{{ MODULE_NAME }} has no unit test; fi' \
+          --test:integration='${WARDEN} env exec -T --workdir /var/www/html/dev/tests/integration php-fpm ../../../vendor/bin/phpunit --configuration phpunit.xml.dist --testsuite '"'"'Magento Integration Tests Real Suite'"'"' --filter='"'"'/Magento/{{ MODULE_DIRECTORY }}/|Magento\\{{ MODULE_DIRECTORY }}'"'"' --log-junit=../../../phpunit-output/junit/{{ MODULE_DIRECTORY }}.xml'
+
+    - name: Map integration test directories to their modules
+      working-directory: ./main
+      shell: bash
+      run: |
+        # A module's integration tests and fixtures live in dev/tests/integration/testsuite/Magento/<Module>, which
+        # belongs to no Nx project. A change there affected nothing, so a pull request that only changed tests ran none.
+        node <<'EOF'
+        const fs = require('fs');
+        const workspace = JSON.parse(fs.readFileSync('workspace.json', 'utf8'));
+        const nxJson = JSON.parse(fs.readFileSync('nx.json', 'utf8'));
+        const implicitDependencies = nxJson.implicitDependencies || {};
+        for (const [name, project] of Object.entries(workspace.projects)) {
+          const match = /^(?:app\/code|lib\/internal)\/Magento\/([^/]+)\/$/.exec(project.root);
+          if (match) {
+            const pattern = `dev/tests/integration/testsuite/Magento/${match[1]}/**`;
+            implicitDependencies[pattern] = [...(implicitDependencies[pattern] || []), name];
+          }
+        }
+        nxJson.implicitDependencies = implicitDependencies;
+        fs.writeFileSync('nx.json', JSON.stringify(nxJson, null, 2));
+        console.log(`Mapped ${Object.keys(implicitDependencies).length} integration test directories to their modules`);
+        EOF
+
+    - name: Print Affected
+      working-directory: ./main
+      shell: bash
+      env:
+        PR_BASE: ${{ inputs.pr_base }}
+      run: |
+        AFFECTED_OUTPUT=/tmp/affect.json
+        nx print-affected --head=HEAD --base="remotes/origin/${PR_BASE}" > ${AFFECTED_OUTPUT}
+        echo "Affected Projects: $(jq .projects ${AFFECTED_OUTPUT})"
+
+    # just to get some timings
+    - name: Print Affected2
+      working-directory: ./main
+      shell: bash
+      env:
+        PR_BASE: ${{ inputs.pr_base }}
+      run: |
+        AFFECTED_OUTPUT=/tmp/affect.json
+        nx print-affected --head=HEAD --base="remotes/origin/${PR_BASE}" > ${AFFECTED_OUTPUT}
+        echo "Affected Projects: $(jq .projects ${AFFECTED_OUTPUT})"
+    
+    - name: Exclude abstract test base classes from phpunit.xml.dist
+      working-directory: ./main
+      shell: bash
+      run: |
+        # PHPUnit 12 emits a runner warning for abstract classes whose filename ends
+        # in Test.php, producing exit code 2 which Nx treats as failure.
+        # Mirror the find-based filter from the full-suite workflow (see PR #375).
+        PHPUNIT_CONFIG=dev/tests/integration/phpunit.xml.dist
+        TMPFILE=$(mktemp)
+
+        find dev/tests/integration/testsuite -type f \
+          \( -name 'Abstract*Test.php' -o -name '*AbstractTest.php' \) \
+          -print0 | sort -z | while IFS= read -r -d '' file; do
+            rel="${file#dev/tests/integration/}"
+            printf '            <exclude>%s</exclude>\n' "${rel}"
+          done > "${TMPFILE}"
+
+        awk -v excludes="${TMPFILE}" '
+          /Magento Integration Tests Real Suite/ { in_suite=1 }
+          in_suite && /<\/testsuite>/ {
+            while ((getline line < excludes) > 0) print line
+            in_suite=0
+          }
+          { print }
+        ' "${PHPUNIT_CONFIG}" > "${PHPUNIT_CONFIG}.tmp" \
+          && mv "${PHPUNIT_CONFIG}.tmp" "${PHPUNIT_CONFIG}"
+
+        rm "${TMPFILE}"
+
+    - name: Project Cache
+      uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: main
+        key: ${{ runner.os }}-project-${{ inputs.ref }}
