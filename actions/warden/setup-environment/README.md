@@ -12,6 +12,7 @@ and [`nx-integration-tests.yml`](../../../.github/workflows/nx-integration-tests
 ```yaml
 - uses: mage-os/infrastructure/actions/warden/setup-environment@main
   with:
+    base_directory: ./main
     php_version: '8.4'
     database: 'mariadb:11.4'
     search: 'opensearch:3.3'
@@ -29,6 +30,7 @@ before one can reach the storefront, and all three are off by default:
 - uses: mage-os/infrastructure/actions/warden/setup-environment@main
   id: warden
   with:
+    base_directory: ./main
     php_version: '8.4'
     run_composer_install: '1'
     run_setup_install: '1'
