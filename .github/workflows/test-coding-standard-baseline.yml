@@ -1,0 +1,19 @@
+name: Test coding-standard-baseline
+
+on:
+  pull_request:
+    paths:
+      - "actions/coding-standard-baseline/**"
+      - ".github/workflows/test-coding-standard-baseline.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: actions/coding-standard-baseline/test.sh

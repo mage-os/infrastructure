@@ -6,8 +6,8 @@ inputs:
   php_version:
     type: string
     required: true
-    default: "8.2"
-    description: "PHP version used to do the coding standard check (default: 8.2)."
+    default: "8.3"
+    description: "PHP version used to do the coding standard check (default: 8.3)."
 
   composer_version:
     type: string
@@ -65,28 +65,46 @@ runs:
         repository: ${{ inputs.head_repo }}
         persist-credentials: false
 
-    - uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4.0.3
-      name: Filter changed files
-      id: filter
-      with:
-        list-files: json
-        filters: |
-          baseline:
-            - modified: '**/**.{php,phtml,graphqls,less,css,html,xml,js}'
-          phpcs:
-            - added|modified: '**/**.{php,phtml,graphqls,less,css,html,xml,js}'
-
-    - name: Check changed files for PHPcs
-      if: steps.filter.outputs.phpcs == 'true'
+    - name: List changed files
+      id: files
       shell: bash
       env:
-        PHPCS_FILES: ${{ steps.filter.outputs.phpcs_files }}
+        ACTION_PATH: ${{ github.action_path }}
+        GH_TOKEN: ${{ github.token }}
+        PR_REPO: ${{ github.repository }}
+        PR_NUMBER: ${{ github.event.pull_request.number }}
+        PR_CHANGED_FILES: ${{ github.event.pull_request.changed_files }}
       run: |
-        echo "One or more files relevant to PHPCS have changed."
-        echo "List all the files that have been added or changed: $(jq -r 'join(" ")' <<< "${PHPCS_FILES}")"
+        if [ -z "${PR_NUMBER}" ]; then
+          echo "::error::coding-standard-baseline compares a pull request with its base, so it only runs on pull_request events."
+          exit 1
+        fi
+
+        LISTS="${RUNNER_TEMP}/coding-standard-baseline"
+        mkdir -p "${LISTS}"
+        gh api --paginate "repos/${PR_REPO}/pulls/${PR_NUMBER}/files?per_page=100" > "${LISTS}/files.json"
+        bash "${ACTION_PATH}/list-files.sh" "${LISTS}/files.json" "${LISTS}"
+
+        LISTED=$(jq -s 'map(length) | add // 0' "${LISTS}/files.json")
+        if [ "${LISTED}" -lt "${PR_CHANGED_FILES}" ]; then
+          echo "::warning::GitHub listed ${LISTED} of ${PR_CHANGED_FILES} changed files. The others are not checked."
+        fi
+
+        echo "Files to check:"
+        # The prefix keeps a file name from being read as a workflow command.
+        tr '\0' '\n' < "${LISTS}/phpcs" | sed 's/^/- /'
+
+        # -s: the list is not empty
+        [ -s "${LISTS}/phpcs" ] && PHPCS=true || PHPCS=false
+        [ -s "${LISTS}/baseline" ] || [ -s "${LISTS}/moved" ] && BASELINE=true || BASELINE=false
+        {
+          echo "lists=${LISTS}"
+          echo "phpcs=${PHPCS}"
+          echo "baseline=${BASELINE}"
+        } >> "${GITHUB_OUTPUT}"
 
     - name: Setup PHP
-      if: steps.filter.outputs.phpcs == 'true'
+      if: steps.files.outputs.phpcs == 'true'
       uses: shivammathur/setup-php@c91f2a269170e088f7ac26baf75b2ed61772ce8a # 2.41.0
       with:
         php-version: ${{ inputs.php_version }}
@@ -94,7 +112,7 @@ runs:
         coverage: none
 
     - name: Install coding standards
-      if: steps.filter.outputs.phpcs == 'true'
+      if: steps.files.outputs.phpcs == 'true'
       shell: bash
       env:
         CODING_STANDARD_VERSION: ${{ inputs.version }}
@@ -104,7 +122,7 @@ runs:
         magento-coding-standard "${CODING_STANDARD_VERSION:-*}"
 
     - name: Install phpcs baseline
-      if: steps.filter.outputs.phpcs == 'true'
+      if: steps.files.outputs.phpcs == 'true'
       working-directory: magento-coding-standard
       shell: bash
       env:
@@ -114,7 +132,7 @@ runs:
         composer require --dev "digitalrevolution/php-codesniffer-baseline: ${BASELINE_VERSION:-*}"
 
     - name: Checkout base
-      if: steps.filter.outputs.phpcs == 'true'
+      if: steps.files.outputs.phpcs == 'true'
       uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       with:
         ref: ${{ github.event.pull_request.base.ref }}
@@ -123,25 +141,40 @@ runs:
         persist-credentials: false
 
     - name: Create phpcs.baseline.xml from base
+      id: baseline
       shell: bash
       working-directory: base
-      if: steps.filter.outputs.baseline == 'true'
+      if: steps.files.outputs.baseline == 'true'
       env:
         SEVERITY: ${{ inputs.severity }}
         WARNING_SEVERITY: ${{ inputs.warning_severity }}
         ERROR_SEVERITY: ${{ inputs.error_severity }}
-        BASELINE_FILES: ${{ steps.filter.outputs.baseline_files }}
+        LISTS: ${{ steps.files.outputs.lists }}
+        ACTION_PATH: ${{ github.action_path }}
       run: |
-        mapfile -t FILES < <(jq -r '.[]' <<< "${BASELINE_FILES}")
+        mapfile -d '' -t FILES < "${LISTS}/baseline"
+        # A moved file's known issues are in the base under its old path.
+        while IFS= read -r -d '' OLD && IFS= read -r -d '' _; do
+          if [ -f "${OLD}" ]; then
+            FILES+=("${OLD}")
+          fi
+        done < "${LISTS}/moved"
+        # Without files, phpcs would wait for code on stdin.
+        if [ "${#FILES[@]}" -eq 0 ]; then
+          exit 0
+        fi
+
         php "${GITHUB_WORKSPACE}/magento-coding-standard/vendor/bin/phpcs" --standard=Magento2 \
         $([ -n "${SEVERITY}" ] && echo "--severity=${SEVERITY}") \
         $([ -n "${WARNING_SEVERITY}" ] && echo "--warning-severity=${WARNING_SEVERITY}") \
         $([ -n "${ERROR_SEVERITY}" ] && echo "--error-severity=${ERROR_SEVERITY}") \
         --report=\\DR\\CodeSnifferBaseline\\Reports\\Baseline --report-file=phpcs.baseline.xml \
         "${FILES[@]}" || /bin/true
+        php "${ACTION_PATH}/rename-baseline.php" phpcs.baseline.xml "${LISTS}/moved"
+        echo "created=true" >> "${GITHUB_OUTPUT}"
 
     - name: Copy baseline to head
-      if: steps.filter.outputs.baseline == 'true'
+      if: steps.baseline.outputs.created == 'true'
       shell: bash
       run: |
         cp "${GITHUB_WORKSPACE}/base/phpcs.baseline.xml" "${GITHUB_WORKSPACE}/magento-coding-standard/phpcs.baseline.xml"
@@ -149,21 +182,21 @@ runs:
     # Since we ran phpcs in the base folder, the files in phpcs.baseline.xml contain the base folder in the path.
     # We need to remove /base/ so that the phpcs can locate the correct files.
     - name: Remove base dir from phpcs baseline
-      if: steps.filter.outputs.baseline == 'true'
+      if: steps.baseline.outputs.created == 'true'
       shell: bash
       run: |
         sed -i "s|/base/|/|" "${GITHUB_WORKSPACE}/magento-coding-standard/phpcs.baseline.xml"
 
     - name: Execute phpcs on head for changed files
       shell: bash
-      if: steps.filter.outputs.phpcs == 'true'
+      if: steps.files.outputs.phpcs == 'true'
       env:
         SEVERITY: ${{ inputs.severity }}
         WARNING_SEVERITY: ${{ inputs.warning_severity }}
         ERROR_SEVERITY: ${{ inputs.error_severity }}
-        PHPCS_FILES: ${{ steps.filter.outputs.phpcs_files }}
+        LISTS: ${{ steps.files.outputs.lists }}
       run: |
-        mapfile -t FILES < <(jq -r '.[]' <<< "${PHPCS_FILES}")
+        mapfile -d '' -t FILES < "${LISTS}/phpcs"
         php "${GITHUB_WORKSPACE}/magento-coding-standard/vendor/bin/phpcs" --standard=Magento2 \
         $([ -n "${SEVERITY}" ] && echo "--severity=${SEVERITY}") \
         $([ -n "${WARNING_SEVERITY}" ] && echo "--warning-severity=${WARNING_SEVERITY}") \
