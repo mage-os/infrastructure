@@ -31,15 +31,12 @@ runs:
       run: |
         # Compare the pushed commits with the previous tip of the branch. When that
         # is unknown or cannot be fetched (a new branch, a force-push, another event), compile anyway.
+        # --no-renames: renaming a file away from .php or .xml counts as a change too.
         CHANGED=true
         if [[ "${EVENT_NAME}" == "push" && -n "${BEFORE_SHA}" && ! "${BEFORE_SHA}" =~ ^0+$ ]] \
           && git fetch --no-tags --depth=1 origin "${BEFORE_SHA}" \
-          && CHANGED_FILES=$(git diff --name-only "${BEFORE_SHA}" "${HEAD_SHA}"); then
-          if grep -qE '^composer\.(json|lock)$|\.(php|xml)$' <<< "${CHANGED_FILES}"; then
-            CHANGED=true
-          else
-            CHANGED=false
-          fi
+          && git diff --quiet --no-renames "${BEFORE_SHA}" "${HEAD_SHA}" -- composer.json composer.lock '*.php' '*.xml'; then
+          CHANGED=false
         fi
         echo "Files that could break compilation changed: ${CHANGED}"
         echo "magento_any_changed=${CHANGED}" >> "$GITHUB_OUTPUT"
