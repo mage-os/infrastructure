@@ -34,16 +34,14 @@ jobs:
         - uses: actions/checkout@v3
         - uses: mage-os/github-actions/supported-version@main
           with:
-            kind: all
+            kind: usable
           id: supported-version
   integration-workflow:
     needs: compute_matrix
-    uses: mage-os/github-actions/.github/workflows/integration.yaml@main
+    uses: graycoreio/github-actions-magento2/.github/workflows/check-extension.yaml@v10.0.1
     with:
-      package_name: mageos/demo-package
-      source_folder: $GITHUB_WORKSPACE/_test/demo-package
+      path: _test/demo-package
       matrix: ${{ needs.compute_matrix.outputs.matrix }}
-      test_command: ../../../vendor/bin/phpunit ../../../vendor/mageos/demo-package/Test/Integration
       fail-fast: false
       magento_repository: ${{ inputs.repo && inputs.repo || 'https://preview-mirror.mage-os.org/' }}
       composer_cache_key: ${{ inputs.composer_cache_key && inputs.composer_cache_key || 'v1' }}
